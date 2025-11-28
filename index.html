@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Voz Clemência</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#f6fbff">
+  <style>
+    :root{--bg:#f6fbff;--card:#ffffff;--accent:#0077cc;--danger:#d9534f}
+    [data-theme="dark"]{--bg:#0b1b2b;--card:#071224;--accent:#3aa0ff;--danger:#d9534f;color:#eef6ff}
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);margin:0;color:#102a43}
+    .app{max-width:1024px;margin:16px auto;padding:12px}
+    header{display:flex;align-items:center;gap:12px}
+    .logo{width:56px;height:56px;border-radius:12px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    h1{font-size:1.2rem;margin:0}
+    .grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+    @media(min-width:760px){ .grid{grid-template-columns:320px 1fr} }
+    .card{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(16,42,67,0.06)}
+    .big-btn{display:block;padding:14px;border-radius:12px;border:none;font-size:1.05rem;background:var(--accent);color:#fff;width:100%}
+    .danger-btn{background:var(--danger)}
+    .small-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+    .muted{color:#6b7c93;font-size:0.9rem}
+    .messages{height:320px;overflow:auto;padding:8px;border-radius:8px;background:#fbfdff;border:1px solid #e6f0fb}
+    .message{padding:8px;margin-bottom:8px;border-radius:8px;max-width:78%}
+    .from-user{background:#e6f7ff;margin-left:auto}
+    .from-ai{background:#fff;border:1px solid #e6f0fb}
+    footer{margin-top:12px;display:flex;gap:8px;align-items:center}
+    select,input[type="text"]{padding:8px;border-radius:8px;border:1px solid #dbe9f7;width:100%}
+    .muted-small{font-size:0.85rem;color:#7a8796}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <div class="logo">VC</div>
+      <div>
+        <h1>Voz Clemência</h1>
+        <div class="muted">Assistência para pessoas com dificuldades de fala</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card" role="region" aria-label="Controles rápidos">
+        <button id="btn-emergency" class="big-btn danger-btn" aria-label="Emergência">🔴 Emergência — Preciso de ajuda</button>
+        <div class="small-row" style="margin-top:8px">
+          <button id="btn-help" class="big-btn" style="background:#ffb84d;color:#102a43" aria-label="Ajuda">🟡 Preciso de ajuda para levantar</button>
+        </div>
+
+        <hr style="margin:12px 0">
+
+        <div>
+          <label class="muted">Selecione voz (PT-PT por defeito)</label>
+          <select id="voiceSelect" aria-label="Selecionar voz"></select>
+          <div style="margin-top:8px">
+            <label class="muted">Tema</label>
+            <select id="themeSelect">
+              <option value="auto">Automático</option>
+              <option value="light">Claro</option>
+              <option value="dark">Escuro</option>
+            </select>
+          </div>
+          <div style="margin-top:8px">
+            <label class="muted">PIN clínico</label>
+            <input id="pinInput" type="text" placeholder="Defina PIN (4 dígitos)" aria-label="PIN clinico"/>
+            <button id="savePin" style="margin-top:8px;padding:8px;border-radius:8px">Salvar PIN</button>
+            <div id="pinStatus" class="muted-small" style="margin-top:8px"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" role="main" aria-label="Conversa">
+        <div class="messages" id="messages" aria-live="polite"></div>
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <input id="txt" type="text" placeholder="Escreva aqui..." aria-label="Campo de texto">
+          <button id="send" class="big-btn" style="width:140px">Enviar</button>
+        </div>
+        <footer>
+          <div class="muted">Resposta em: <span id="latency">-</span> ms</div>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+<script>
+// PWA demo behavior: PT-PT default voice, automatic theme selection, Web Speech API TTS
+const messagesEl = document.getElementById('messages');
+const txt = document.getElementById('txt');
+const send = document.getElementById('send');
+const latencyEl = document.getElementById('latency');
+const btnEmergency = document.getElementById('btn-emergency');
+const btnHelp = document.getElementById('btn-help');
+const voiceSelect = document.getElementById('voiceSelect');
+const themeSelect = document.getElementById('themeSelect');
+const pinInput = document.getElementById('pinInput');
+const savePin = document.getElementById('savePin');
+const pinStatus = document.getElementById('pinStatus');
+
+let voices = [];
+function loadVoices(){
+  voices = speechSynthesis.getVoices();
+  voiceSelect.innerHTML='';
+  // Prefer PT-PT and PT-BR ordering; mark default if pt-PT found
+  let defaultIndex = 0;
+  voices.forEach((v,i)=>{
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = v.name + ' ('+v.lang+')';
+    voiceSelect.appendChild(opt);
+    if (v.lang && v.lang.startsWith('pt-PT')) defaultIndex = i;
+  });
+  if (voices.length) voiceSelect.value = defaultIndex;
+}
+loadVoices();
+if (speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = loadVoices;
+
+function addMessage(text, fromAI=false){
+  const div = document.createElement('div'); div.className = 'message ' + (fromAI? 'from-ai':'from-user'); div.textContent = text; messagesEl.appendChild(div); messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function speakText(text){
+  const start = performance.now();
+  const utter = new SpeechSynthesisUtterance(text);
+  const sel = voiceSelect.value; if (sel && voices[sel]) utter.voice = voices[sel];
+  utter.lang = 'pt-PT';
+  utter.rate = 1.0; utter.pitch = 1.0;
+  utter.onend = ()=> { latencyEl.textContent = Math.round(performance.now()-start); };
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utter);
+}
+
+// Emergency/local audio: if preloaded audio available, play it; otherwise use TTS
+async function playLocalOrTTS(key){
+  const audioMap = { emergency: 'audio/emergency.mp3', help: 'audio/help.mp3' };
+  const path = audioMap[key];
+  try {
+    const rsp = await fetch(path, {cache: 'reload'});
+    if (rsp.ok){
+      const blob = await rsp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      a.play();
+      return;
+    }
+  } catch(e){ /* fallback to TTS */ }
+  // fallback
+  if (key === 'emergency') speakText('Emergência. Preciso de ajuda agora.');
+  else if (key === 'help') speakText('Por favor, podes ajudar-me a levantar? Preciso ir à casa de banho.');
+}
+
+// Emergency buttons
+btnEmergency.addEventListener('click', ()=>{
+  addMessage("🔴 Emergência! Preciso de ajuda agora!", true);
+  playLocalOrTTS('emergency');
+  // TODO: trigger push/notification to clinic backend when integrated
+});
+btnHelp.addEventListener('click', ()=>{
+  addMessage("🟡 Por favor, podes me ajudar a levantar? Preciso ir à casa de banho.", true);
+  playLocalOrTTS('help');
+});
+
+// Send typed messages
+send.addEventListener('click', ()=>{
+  const t = txt.value.trim(); if (!t) return;
+  addMessage(t, false);
+  txt.value='';
+  const t0 = performance.now();
+  speakText(t);
+  const t1 = performance.now();
+  latencyEl.textContent = Math.round(t1-t0);
+});
+
+// PIN save (local demo)
+savePin.addEventListener('click', ()=>{
+  const p = (pinInput.value||'').trim();
+  if (!/^[0-9]{4}$/.test(p)) { pinStatus.textContent = 'PIN precisa ter 4 dígitos'; return; }
+  localStorage.setItem('clinic_pin', p);
+  pinStatus.textContent = 'PIN salvo localmente.';
+});
+
+// Theme auto/detect
+function applyTheme(mode){
+  if (mode === 'light') document.documentElement.setAttribute('data-theme','light');
+  else if (mode === 'dark') document.documentElement.setAttribute('data-theme','dark');
+  else { // auto
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+  }
+}
+themeSelect.addEventListener('change', ()=> applyTheme(themeSelect.value));
+// default auto
+applyTheme('auto');
+
+// Initial greeting
+addMessage('Olá! Eu sou a Voz Clemência. Como posso ajudar hoje?', true);
+</script>
+</body>
+</html>
